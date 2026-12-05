@@ -1,6 +1,5 @@
 import { callTool } from '../mcp-client.js';
 import { emit, emitError } from '../format.js';
-import { parseInt10 } from '../util.js';
 import { addTool } from './tool-command.js';
 
 export function registerPolymarket(program) {
@@ -63,29 +62,31 @@ export function registerPolymarket(program) {
       } catch (err) { emitError(err, opts); }
     });
 
-  cmd
-    .command('smart-money')
-    .description('Smart-money flows or mispricings on Polymarket')
-    .option('--mode <m>', 'flows | mispricings', 'flows')
-    .option('--hours <n>', 'Lookback hours', '24')
-    .option('--category <c>', 'Crypto | Sports | Politics | Pop-Culture | Tech | all', 'all')
-    .option('--limit <n>', 'Max rows (max 20)', '10')
-    .option('--json', 'Emit JSON')
-    .action(async (opts) => {
-      try {
-        const r = await callTool('polymarket_smart_money', {
-          mode: opts.mode,
-          hours: parseInt10(opts.hours, 24),
-          category: opts.category,
-          limit: parseInt10(opts.limit, 10),
-        });
-        emit(r, opts);
-      } catch (err) { emitError(err, opts); }
-    });
-
   const FROM = ['--from-ms <ms>', 'Epoch milliseconds, inclusive'];
   const TO = ['--to-ms <ms>', 'Epoch milliseconds, EXCLUSIVE'];
   const CURSOR = ['--cursor <c>', 'next_cursor from the previous page'];
+
+  // An unset flag is not sent, so each mode keeps the server's own defaults (feed: limit 50, not 10).
+  addTool(cmd, 'smart-money', {
+    tool: 'polymarket_smart_money',
+    desc: 'Smart-money flows, mispricings, the cohort\'s trade feed, or the unusual-bets board on Polymarket',
+    options: [
+      ['--mode <m>', 'flows (default) | mispricings | feed (the cohort\'s trades, newest first, at most 7 days) | unusual (the hourly unusual-bets board: a reason to look, not evidence of insider trading)'],
+      ['--hours <n>', 'Lookback hours (default 24); feed: used when --from-ms is absent'],
+      ['--category <c>', 'Crypto | Sports | Politics | Pop-Culture | Tech | all (default all)'],
+      ['--limit <n>', 'Max rows (default 10, max 20); feed: default 50, max 500'],
+      ['--from-ms <ms>', 'feed: window start, epoch ms, inclusive'],
+      ['--to-ms <ms>', 'feed: window end, epoch ms, exclusive (default --from-ms + 7 days)'],
+      ['--side <s>', 'feed: BUY | SELL (default both)'],
+      ['--min-trade-usd <usd>', 'feed: smallest trade in USD (default 0)'],
+      ['--min-pnl <usd>', 'feed: the cohort\'s minimum realized P&L in USD (default 1000)'],
+      ['--cursor <c>', 'feed: next_cursor of the previous page, unchanged'],
+      ['--block <b>', 'unusual: open (default) | resolved | groups | accuracy'],
+      ['--wallet <a>', 'unusual: only this wallet\'s rows (0x, 42 characters)'],
+      ['--condition-id <id>', 'unusual: only this market\'s rows (0x + 64 hex)'],
+    ],
+    human: unusualRows,
+  });
 
   addTool(cmd, 'market-trades <condition_id>', {
     tool: 'polymarket_market_trades',
@@ -185,4 +186,12 @@ export function registerPolymarket(program) {
       ['--offset <n>', 'Rows to skip, 0-1000'],
     ],
   });
+}
+
+// Table view of `smart-money --mode unusual`: a block of positions (open) as one row each in the columns below;
+// every other answer as served. --json keeps every key (signals, the wallet's record, last_price, buying_24h).
+const UNUSUAL_COLS = ['wallet', 'condition_id', 'question', 'outcome', 'usd', 'avg_price', 'score'];
+export function unusualRows(r) {
+  if (!(r?.rows?.[0] && 'score' in r.rows[0])) return r;
+  return r.rows.map((row) => Object.fromEntries(UNUSUAL_COLS.map((c) => [c, row[c]])));
 }

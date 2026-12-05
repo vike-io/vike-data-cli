@@ -8,7 +8,7 @@ export function registerMarketdata(program) {
   const cmd = program
     .command('marketdata')
     .alias('md')
-    .description('CEX derivatives market data from the REST API /v1/marketdata: funding history, now and OI-weighted, spreads and their history, open interest and its movers, long/short, liquidations, carry screener, dated-futures basis, Deribit option flow, skew and DVOL');
+    .description('CEX market data from the REST API /v1/marketdata: funding history, now, OI-weighted and the coin x venue matrix, spreads and their history, open interest, its movers and participation, long/short and its matrix, liquidations and their per-coin summary, delistings, carry screener, dated-futures basis, spot and perp trade flow, perp prices, Deribit option flow, trades, candles, skew and DVOL, option chains');
 
   const P = '/v1/marketdata/perp';
   const EXCHANGE = ['--exchange <venue>', 'Only this venue, lower case (e.g. binance); omit for every venue'];
@@ -68,6 +68,7 @@ export function registerMarketdata(program) {
       ['--interval <i>', '1h (default) | 4h | 1d; 4h and 1d buckets start at 00:00 UTC'],
       ['--start <time>', 'From this time, inclusive: ISO-8601 or unix seconds, floored to the interval (default: 7 days before --end)'],
       ['--end <time>', 'Before this time, exclusive; same forms (default: now)'],
+      ['--level-bps <bps>', 'Adds hold_hours: how many hours in a row, back from hold_last_ts, the hourly avg_bps stayed at or above this level (at most 168)'],
     ],
     names: { a: 'exchange_a', b: 'exchange_b' },
     human: rowsOr('rows'),
@@ -96,9 +97,152 @@ export function registerMarketdata(program) {
       ['--side <s>', 'long | short: only liquidations of this position side'],
       ['--start <time>', 'From this time, inclusive: ISO-8601 or unix seconds'],
       ['--end <time>', 'Before this time, exclusive; same forms as --start'],
-      ['--interval <i>', '1m | 5m | 15m | 1h | 4h | 1d: long and short totals per UTC bucket instead of one row each'],
+      ['--interval <i>', '1m | 5m | 15m | 1h | 4h | 1d: long and short totals per UTC bucket instead of one row each, with max_usd and (with a symbol) avg_price'],
+      ['--group <g>', 'exchange: with --interval, one bucket row per venue'],
+      ['--min-usd <usd>', 'Only liquidations of at least this notional, USD'],
       ['--limit <n>', 'Rows or buckets, 1-5000 (default 500)'],
     ],
+  });
+
+  addTool(cmd, 'liq-summary [symbol]', {
+    path: `${P}/liquidations/summary`,
+    args: ['symbol'],
+    desc: 'Liquidations per coin over a window (the table of vike.io/perp/liquidations), the most liquidated first: long_usd, short_usd, by_exchange, squeeze_bp (liquidated per traded, basis points); --json adds largest_24h, largest_all, next_cursor and coverage',
+    options: [
+      ['--exchange <venue>', 'Only this venue: binance, bybit, okx, deribit or aster; omit for every venue'],
+      ['--window <w>', '1h | 4h | 12h | 24h (default) before --end'],
+      ['--end <time>', 'The window\'s end: ISO-8601 or unix seconds, floored to the minute (default: now; Free plan: the last 30 days)'],
+      ['--limit <n>', 'Coins a page'],
+      ['--cursor <c>', 'next_cursor of the previous answer, verbatim (--json shows it)'],
+    ],
+    human: rowsOr('rows'),
+  });
+
+  addTool(cmd, 'market-status', {
+    path: `${P}/market-status`,
+    desc: 'Perp markets a venue is delisting or holds reduce-only, soonest delisting first: exchange, symbol, status, delist_ts, since_ts (the table of vike.io/perp/delistings)',
+    options: [
+      ['--exchange <venue>', 'Only this venue: binance, bybit, okx, bitget, gate, kucoin or aster; omit for every venue'],
+      ['--status <s>', 'delisting | reduce_only (default both)'],
+    ],
+    human: rowsOr('markets'),
+  });
+
+  addTool(cmd, 'oi-participation <symbol>', {
+    path: `${P}/oi/participation`,
+    args: ['symbol'],
+    desc: 'Per hour, does the volume open positions or churn them: oi_change_usd (the open interest change in coins at the hour\'s price, so a price move alone is 0) beside taker_volume_usd and the venues with both, oldest first',
+    options: [
+      EXCHANGE,
+      ['--start <time>', 'From this hour, inclusive: ISO-8601 or unix seconds (default: 168 hours before --end; Free plan: the last 30 days)'],
+      ['--end <time>', 'Before this hour, exclusive (default: the end of the hour in progress); at most 744 hours after --start'],
+    ],
+    human: rowsOr('rows'),
+  });
+
+  const MATRIX = [
+    EXCHANGE,
+    ['--limit <n>', 'Rows a page, by symbol then exchange (default 500, max 5000)'],
+    ['--cursor <c>', 'next_cursor of the previous answer, verbatim (--json shows it)'],
+  ];
+
+  addTool(cmd, 'funding-matrix', {
+    path: `${P}/funding/matrix`,
+    desc: 'Every coin\'s current funding rate on every venue (the matrix of vike.io/perp/funding): funding_rate, interval_h, rate_8h, apr, capped, next_ts, vol_24h_usd, market_status',
+    options: MATRIX,
+    human: (r) => (r?.rows?.length ? r.rows.map(markLegs) : r),
+  });
+
+  addTool(cmd, 'long-short-matrix', {
+    path: `${P}/long-short/matrix`,
+    desc: 'Every coin\'s newest long/short print of the last hour on every venue: long_share, short_share, long_short_ratio and basis (what the venue counts: compare a venue with itself)',
+    options: MATRIX,
+    human: rowsOr('rows'),
+  });
+
+  // CEX trade flow: /v1/marketdata/spot/* (spot, or perps with --market perp) and /perp/prices (MCP: cex_trades).
+  const S = '/v1/marketdata/spot';
+  const MARKET = ['--market <m>', 'spot (default) | perp (mexc and kucoin are not served)'];
+  const tradeWindow = (dflt, max = '') => [
+    ['--start <time>', `From this time, inclusive: ISO-8601 or unix seconds (default: ${dflt} before --end; Free plan: the last 30 days)`],
+    ['--end <time>', `Before this time, exclusive; same forms (default: now)${max}`],
+  ];
+  const MAX31 = '; at most 31 days after --start';
+
+  addTool(cmd, 'orderflow <symbol>', {
+    path: `${S}/orderflow`,
+    args: ['symbol'],
+    desc: 'Every trade of one coin summed per bucket, oldest first: buy_usd, sell_usd, delta_usd, cum_delta_usd, trade counts, and the trades of $10,000 or more apart (large_*)',
+    options: [
+      EXCHANGE, MARKET, ...tradeWindow('24 hours'),
+      ['--interval <i>', '1m | 5m | 15m | 1h (default) | 4h | 1d; 4h and 1d start at 00:00 UTC'],
+      ['--by <b>', 'exchange: one series per venue'],
+    ],
+    human: rowsOr('rows'),
+  });
+
+  addTool(cmd, 'trades [symbol]', {
+    path: `${S}/trades`,
+    args: ['symbol'],
+    desc: 'Trades of $10,000 or more, newest first: ts, exchange, symbol, side (the taker\'s), price, qty, usd_value, size_tier; without a symbol at most 7 days a window',
+    options: [
+      EXCHANGE, MARKET,
+      ['--min-usd <usd>', 'Only trades of at least this many USD'],
+      ['--min-tier <t>', 'This tier and larger: small ($10,000) | medium ($50,000) | large ($100,000) | whale ($500,000) | mega ($1,000,000)'],
+      ...tradeWindow('24 hours'),
+      ['--limit <n>', 'Trades a page, 1-1000 (default 100)'],
+      ['--cursor <c>', 'next_cursor of the previous answer, to page back (--json shows it)'],
+    ],
+    human: rowsOr('trades'),
+  });
+
+  addTool(cmd, 'volume-profile <symbol>', {
+    path: `${S}/volume-profile`,
+    args: ['symbol'],
+    desc: 'The trades of $10,000 or more of one coin summed by price level, lowest first: price (the level\'s lower bound), buy_usd, sell_usd, count',
+    options: [EXCHANGE, MARKET, ...tradeWindow('24 hours', MAX31), ['--bins <n>', 'Price levels, 5-200 (default 40)']],
+    human: rowsOr('levels'),
+  });
+
+  addTool(cmd, 'tiers <symbol>', {
+    path: `${S}/tiers`,
+    args: ['symbol'],
+    desc: 'The trades of $10,000 or more of one coin summed per size tier, largest first: buy_usd, sell_usd, delta_usd, buy_count, sell_count',
+    options: [EXCHANGE, MARKET, ...tradeWindow('24 hours', MAX31)],
+    human: rowsOr('tiers'),
+  });
+
+  addTool(cmd, 'divergences <symbol>', {
+    path: `${S}/divergences`,
+    args: ['symbol'],
+    desc: 'The buckets where the venues\' net flow parted most (the 50 newest above --min-spread): buyer_exchange, buyer_delta, seller_exchange, seller_delta, spread (USD)',
+    options: [
+      MARKET, ...tradeWindow('24 hours', MAX31),
+      ['--interval <i>', '1m | 5m (default) | 15m | 1h | 4h | 1d'],
+      ['--min-spread <usd>', 'Only buckets whose gap is above this many USD (default 50000)'],
+    ],
+    human: rowsOr('buckets'),
+  });
+
+  addTool(cmd, 'whale-heatmap', {
+    path: `${S}/whale-heatmap`,
+    desc: 'Trades of --min-usd or more of every coin summed per coin and UTC hour of the day: symbol, hour, buy_usd, sell_usd, delta_usd, count',
+    options: [
+      EXCHANGE, MARKET, ...tradeWindow('7 days', MAX31),
+      ['--min-usd <usd>', 'Only trades of at least this many USD (default 500000)'],
+    ],
+    human: rowsOr('cells'),
+  });
+
+  addTool(cmd, 'perp-prices <symbol>', {
+    path: `${P}/prices`,
+    args: ['symbol'],
+    desc: 'One perp\'s price on each venue per bucket, oldest first: ts, exchange, price (the last ticker reading in the bucket), kept 6 months',
+    options: [
+      EXCHANGE, ...tradeWindow('7 days'),
+      ['--interval <i>', '1m | 5m | 15m | 1h (default) | 4h | 1d; 4h and 1d start at 00:00 UTC'],
+    ],
+    human: rowsOr('prices'),
   });
 
   addTool(cmd, 'carry', {
@@ -168,6 +312,52 @@ export function registerMarketdata(program) {
     desc: 'Deribit\'s DVOL, the 30-day implied volatility index of BTC (default) or ETH, as hourly open/high/low/close in vol points, newest first, from 2021-03-24',
     options: VOL_WINDOW,
     human: rowsOr('items'),
+  });
+
+  const OPT_TYPE = ['--type <t>', 'C (calls) | P (puts); default both'];
+
+  addTool(cmd, 'options-chain [currency]', {
+    path: '/v1/marketdata/options/chain',
+    args: ['currency'],
+    desc: 'One venue\'s option chain at one snapshot of BTC (default), ETH or SOL (bybit only), by expiry, strike and type: bid, ask, mark, iv, greeks (bybit), oi, vol_24h; bybit near-money up to 8 days every minute, deribit every listed option hourly from December 2026',
+    options: [
+      ['--venue <v>', 'bybit (default) | deribit'],
+      ['--expiry <date>', 'YYYY-MM-DD: only this expiry'],
+      OPT_TYPE,
+      ['--at <time>', 'The chain as it stood at this time, ISO-8601 or unix seconds (default: now; Free plan: the last 30 days)'],
+      ['--limit <n>', 'Contracts, by expiry then strike'],
+    ],
+    human: rowsOr('contracts'),
+  });
+
+  addTool(cmd, 'options-trades [currency]', {
+    path: '/v1/marketdata/options/trades',
+    args: ['currency'],
+    desc: 'Every Deribit option trade of BTC (default), ETH or SOL, newest first: instrument, expiry, strike, type, price, iv, mark_price, index_price, size, usd, direction (the taker\'s); history from 2024-12-03',
+    options: [
+      ['--instrument <name>', 'One option by Deribit\'s name, e.g. BTC-25DEC26-100000-C (sets the currency)'],
+      ['--expiry <date>', 'YYYY-MM-DD: only options expiring that day'],
+      ['--strike <n>', 'Only this strike'],
+      OPT_TYPE,
+      ['--start <time>', 'From this time, inclusive: ISO-8601 or unix seconds (default: 24 hours before --end; Free plan: the last 30 days)'],
+      ['--end <time>', 'Before this time, exclusive (default: now); at most 7 days after --start for a whole currency'],
+      ['--min-usd <usd>', 'Only prints of at least this many USD'],
+      ['--limit <n>', 'Prints a page'],
+      ['--cursor <c>', 'next_cursor of the previous answer, to page back (--json shows it)'],
+    ],
+    human: rowsOr('trades'),
+  });
+
+  addTool(cmd, 'options-ohlcv <instrument>', {
+    path: '/v1/marketdata/options/ohlcv',
+    args: ['instrument'],
+    desc: 'One Deribit option\'s candles from its trades, oldest first: open, high, low, close (as Deribit quotes them), iv_open, iv_close, volume, usd, trades; history from 2024-12-03',
+    options: [
+      ['--interval <i>', '1h | 4h | 1d; 4h and 1d start at 00:00 UTC'],
+      ['--start <time>', 'From this time, inclusive: ISO-8601 or unix seconds (default: 7 days before --end; Free plan: the last 30 days)'],
+      ['--end <time>', 'Before this time, exclusive (default: now)'],
+    ],
+    human: rowsOr('candles'),
   });
 
   addTool(cmd, 'oi-movers', {

@@ -54,8 +54,8 @@
       ]
     },
     {
-      "title": "CEX derivatives",
-      "description": "Funding-rate arb and per-symbol venue comparison, cross-venue price gaps now and over time, open interest per venue and the coins with the most, long/short lean per venue, liquidations, a crowding read that nets open interest against price, funding carry after costs, dated-futures basis, Deribit option flow, and Deribit implied volatility (skew and DVOL).",
+      "title": "CEX market data",
+      "description": "Funding-rate arb and per-symbol venue comparison, delistings, cross-venue price gaps now and over time, open interest per venue and the coins with the most, long/short lean per venue, liquidations and the coins liquidated most, a crowding read that nets open interest against price, funding carry after costs, dated-futures basis, spot and perp trade flow (delta, large trades, volume profile, whale heatmap), Deribit option flow and prints, option chains, and Deribit implied volatility (skew and DVOL).",
       "skills": [
         "vike-perp-funding",
         "vike-perp-overview",
@@ -64,6 +64,7 @@
         "vike-perp-open-interest",
         "vike-perp-spread-history",
         "vike-perp-liquidations",
+        "vike-cex-trade-flow",
         "vike-futures-basis",
         "vike-options-flow",
         "vike-options-vol"

@@ -15,7 +15,6 @@ const LIMIT = ['--limit <n>', 'Rows per page'];
 const OPENED = ['--opened-within <w>', 'Only positions opened within: 24h | 7d | 30d | all'];
 const AXIS = ['--axis <a>', 'Cohort ladder: size | pnl | pnl_abs'];
 const COHORT = ['--cohort <c>', 'One cohort label on --axis, e.g. whale or "3x smart" (`hl segments --view cohorts` lists them)'];
-const WINDOW = ['--window <w>', '1d | 7d | 30d | all'];
 const VAULT_WINDOW = ['--window <w>', '7d | 30d | 90d | 365d | all'];
 const ORDER = ['--order <o>', 'desc | asc'];
 const SIDE = ['--side <s>', 'buy | sell'];
@@ -58,17 +57,31 @@ export function registerHl(program) {
   addTool(hl, 'wallet <address>', {
     tool: 'hl_wallet',
     args: ['address'],
-    desc: 'One wallet: equity, open positions, cohort labels, risk metrics and lifetime flow (or closed-trade stats)',
-    options: [view(['summary', 'trades_summary']), WINDOW, OPENED],
+    desc: 'One wallet: equity, open positions, cohort labels, risk metrics and lifetime flow; closed-trade stats; equity, leverage and PnL over time; spot balances; the vaults it put money in',
+    options: [
+      view(['summary', 'trades_summary', 'equity', 'spot', 'vaults']),
+      ['--window <w>', 'summary, trades_summary: 1d | 7d | 30d | all'],
+      OPENED,
+      ['--start <t>', 'equity: from this time, ISO-8601 or unix seconds (default 7 days before --end; Free plan: the last 30 days)'],
+      ['--end <t>', 'equity: before this time, exclusive (default the end of the 5 minutes or hour in progress)'],
+      ['--resolution <r>', 'equity: 5m (every reading, from 2026-07-04, at most 31 days a call) | 1h (default, each hour\'s last reading, at most 366 days)'],
+      ['--include <i>', 'equity: pnl adds each row\'s portfolio PnL since the window\'s first reading'],
+      ['--limit <n>', 'equity: rows per page, oldest first (default 500, max 5000)'],
+      CURSOR,
+    ],
   });
 
   addTool(hl, 'wallet-activity <address>', {
     tool: 'hl_wallet_activity',
     args: ['address'],
-    desc: 'One wallet\'s fills, funding, ledger (deposits, withdrawals, transfers, vault events) or builder routing',
+    desc: 'One wallet\'s fills, funding (or its sums per day or symbol), ledger (deposits, withdrawals, transfers, vault events), builder routing, or fills and volume per UTC day',
     options: [
-      view(['fills', 'funding', 'ledger', 'builders']),
-      SYMBOL, START, END, SIDE,
+      view(['fills', 'funding', 'ledger', 'builders', 'daily']),
+      SYMBOL,
+      ['--start <t>', 'ISO-8601 UTC lower bound; daily: floored to the UTC day (default 364 days before today; Free plan: the last 30 days)'],
+      ['--end <t>', 'ISO-8601 UTC upper bound; daily: exclusive, rounded up to a day, at most 366 days after --start'],
+      SIDE,
+      ['--group <g>', 'funding: day | symbol, the payments summed per UTC day or per symbol (default each payment)'],
       ['--event-type <t>', 'ledger: one event type, e.g. deposit, withdraw, vaultDeposit'],
       ['--window <w>', 'builders: 1d | 7d | 30d | all'],
       ['--limit <n>', 'Rows per page (default 100, max 5000; builders 50, max 500)'],
@@ -78,12 +91,13 @@ export function registerHl(program) {
 
   addTool(hl, 'leaderboard', {
     tool: 'hl_leaderboard',
-    desc: 'Traders ranked on any of 20 metrics with the full risk set, or on fills-derived trading PnL',
+    desc: 'Traders ranked on any of 20 metrics with the full risk set, on one perp\'s trades (--symbol), or on fills-derived trading PnL',
     options: [
       view(['ranking', 'flow_adjusted']),
       ['--window <w>', '1d | 7d | 30d | all (default 30d)'],
       ['--sort <s>', 'pnl | realized_pnl | roi | volume | trades | win_rate | profit_factor | calmar | max_drawdown | ... (default pnl)'],
       ORDER, COHORT, AXIS,
+      ['--symbol <s>', 'ranking: one perp (ETH, xyz:TSLA), its traders ranked on their trades in it; sort pnl | realized_pnl | roi | volume | trades | win_rate | fees | avg_duration; not with --cohort'],
       ['--min-trades <n>', 'Minimum closed trades (default 3; 0 = no floor)'],
       ['--min-win-rate <f>', 'FRACTION 0-1 (0.6 = 60%), unlike `perp top-traders`'],
       ['--min-volume <usd>', 'Minimum total volume in USD'],
@@ -94,24 +108,29 @@ export function registerHl(program) {
 
   addTool(hl, 'liquidations', {
     tool: 'hl_liquidations',
-    desc: 'Liquidation events, the share of open notional near liquidation per symbol, or one symbol\'s liquidation heatmap, now or step by step over time',
+    desc: 'Liquidation events (or their sums per bucket), the share of open notional near liquidation per symbol or per cohort, one symbol\'s liquidation heatmap now or over time, cascades and the replay of one, the map checked against what was liquidated, the positions near their liquidation price, liquidations per cohort',
     options: [
-      view(['fills', 'risk', 'heatmap']),
-      ['--symbol <s>', 'One symbol (required by heatmap)'],
+      view(['fills', 'risk', 'heatmap', 'cascades', 'replay', 'near_liquidation', 'by_cohort', 'accuracy']),
+      ['--symbol <s>', 'One symbol (required by heatmap, replay, near_liquidation, and risk with --by cohort)'],
       ['--wallet <a>', 'fills: has this wallet been liquidated'],
-      ['--start <t>', 'ISO-8601 UTC lower bound; on heatmap it switches to the map over time (Free plan: the last 30 days)'],
-      ['--end <t>', 'ISO-8601 UTC upper bound; heatmap history: exclusive, at most 500 steps a call'],
+      ['--start <t>', 'ISO-8601 UTC lower bound; heatmap: switches to the map over time; replay: the cascade\'s first_ts (required); Free plan: the last 30 days'],
+      ['--end <t>', 'ISO-8601 UTC upper bound; heatmap history: exclusive, at most 500 steps a call; replay: the cascade\'s last_ts (required), at most 6 hours after --start'],
       ['--direction <d>', 'fills: long | short, the side that was closed'],
-      ['--min-usd <usd>', 'fills: smallest size_usd'],
-      AXIS,
-      ['--cohort <c>', 'risk: one label on --axis, e.g. whale; heatmap history: who holds the level, all | whales | smart | others | hlp'],
+      ['--min-usd <usd>', 'fills: smallest size_usd; cascades: smallest cascade in USD (default 1000000)'],
+      ['--include <list>', 'fills: comma list of closed_pnl, hlp added to each row (not with --interval)'],
+      ['--totals <bool>', 'fills: true = the first page also carries the count and USD of the whole filter; risk: true = {rows, totals}'],
+      ['--by <b>', 'risk: symbol (default) | cohort (one row per cohort of --axis; needs --symbol)'],
+      ['--axis <a>', 'risk, heatmap, by_cohort: size (default) | pnl | pnl_abs'],
+      ['--cohort <c>', 'risk: one label on --axis, e.g. whale; heatmap history and near_liquidation: who holds the position, all | whales | smart | others | hlp'],
       ['--min-value-usd <usd>', 'risk: smallest open notional a symbol needs to be ranked'],
       ['--bins <n>', 'heatmap now: price bins, 5-500 (default 50)'],
-      ['--at <t>', 'heatmap history: one instant, the last step at or before it (instead of --start/--end)'],
-      ['--interval <i>', 'heatmap history: the step, 5m | 15m (the last 30 days) | 1h (default) | 4h (from 2026-01-01)'],
-      ['--leverage-band <b>', 'heatmap history: all | up_to_5x | 5_to_10x | 10_to_20x | over_20x'],
+      ['--at <t>', 'heatmap history: one instant, the last step at or before it (instead of --start/--end); near_liquidation: the snapshot in the 15 minutes up to it'],
+      ['--interval <i>', 'fills: sums per 5m | 15m | 1h | 4h | 1d bucket instead of rows; heatmap history: the step, 5m | 15m (the last 30 days) | 1h (default) | 4h (from 2026-01-01); accuracy: 1h | 1d (default)'],
+      ['--leverage-band <b>', 'heatmap history, near_liquidation: all | up_to_5x | 5_to_10x | 10_to_20x | over_20x'],
       ['--step-pct <p>', 'heatmap history: price bin width in percent, 0.1 | 0.2 | 0.5 (default) | 1.0'],
-      ['--limit <n>', 'Rows per page (fills max 5000, risk max 500)'],
+      ['--gap-s <n>', 'cascades: liquidations at most this many seconds apart are one cascade (default 60, max 3600)'],
+      ['--within-pct <p>', 'near_liquidation: at most this far from the liquidation price, % of mark (default 12, max 25)'],
+      ['--limit <n>', 'Rows per page (fills max 5000, risk max 500, cascades max 500, near_liquidation max 400)'],
       CURSOR,
     ],
     human: heatmapRows,
@@ -131,22 +150,29 @@ export function registerHl(program) {
 
   addTool(hl, 'market', {
     tool: 'hl_market',
-    desc: 'Open interest per symbol, one symbol\'s hourly series, size breakdown, positions, indices, large fills or funding rates',
+    desc: 'Open interest per symbol, one symbol\'s hourly series, size breakdown, positions, indices, large fills, funding rates, the open-interest board, where positions were opened, who just changed a position, limit against market orders per bucket',
     options: [
-      view(['open_interest', 'symbol_metrics', 'size_breakdown', 'positions', 'indices', 'large_fills', 'hourly', 'funding_rates']),
-      ['--symbol <s>', 'One symbol (required by every view but open_interest, positions, hourly and funding_rates; on funding_rates it switches the board of every perp to that perp\'s hourly history)'],
+      view(['open_interest', 'symbol_metrics', 'size_breakdown', 'positions', 'indices', 'large_fills', 'hourly', 'funding_rates',
+        'oi_board', 'entry_profile', 'position_changes', 'orderflow']),
+      ['--symbol <s>', 'One symbol (required by every view but open_interest, positions, hourly, funding_rates and oi_board; on funding_rates it switches the board of every perp to that perp\'s hourly history)'],
       ['--symbols <list>', 'hourly: comma-separated perps, at most 64 (close, open interest, funding, premium)'],
       ['--days <n>', 'hourly: days back from --end, 1-400 (default 120)'],
       WALLET, AXIS, COHORT, OPENED, START, END,
       ['--open-only <bool>', 'positions: true (default) = latest open; false needs --start'],
-      ['--sort <s>', 'positions: size = biggest positions of one --symbol first; funding_rates (the board): oi (default) | rate | abs_rate'],
-      ['--order <o>', 'funding_rates: desc (default: the board largest first, a history newest hour first) | asc'],
+      ['--sort <s>', 'positions: size = biggest positions of one --symbol first; funding_rates (the board): oi (default) | rate | abs_rate; oi_board: oi_usd (default) | change_1h | change_4h | change_24h | price_change_24h | funding | volume_24h'],
+      ['--order <o>', 'funding_rates, oi_board: desc (default: the board largest first, a history newest hour first) | asc'],
       ['--resolution <r>', 'positions history: 5m | 1h'],
       ['--label-basis <b>', 'symbol_metrics: current'],
       ['--hours <n>', 'indices: window in hours; large_fills: look-back, max 24'],
-      ['--min-usd <usd>', 'large_fills: smallest fill, at least 50000'],
-      ['--min-oi-usd <usd>', 'funding_rates (the board): leave out markets with less open interest in USD (default 500000 on rate | abs_rate, none on oi; 0 = every market)'],
-      LIMIT, CURSOR,
+      ['--min-usd <usd>', 'large_fills: smallest fill, at least 50000; position_changes: smallest change, at least 10000 (default 100000)'],
+      ['--min-oi-usd <usd>', 'funding_rates (the board), oi_board: leave out markets with less open interest in USD (funding_rates default 500000 on rate | abs_rate, none on oi; oi_board none; 0 = every market)'],
+      ['--interval <i>', 'orderflow: 5m | 15m | 1h (default)'],
+      ['--window <w>', 'position_changes: the changes over 15m | 1h (default) | 4h | 24h'],
+      ['--at <t>', 'entry_profile: the newest stored hour at or before it (ISO-8601 or unix seconds); position_changes: the fullest 5-minute batch in the 15 minutes up to it (default the newest; Free plan: the last 30 days)'],
+      ['--snapshots <n>', 'entry_profile: hours to return, 4 hours apart back from --at (default 1, max 7)'],
+      ['--top <n>', 'position_changes: biggest positions listed (default 12, max 100)'],
+      ['--limit <n>', 'Rows per page; position_changes: changes listed (default 15, max 100); orderflow: buckets (default 500, max 5000)'],
+      CURSOR,
     ],
   });
 
@@ -208,10 +234,10 @@ export function registerHl(program) {
 
   addTool(hl, 'orders', {
     tool: 'hl_orders',
-    desc: 'Standing orders: resting at one instant (with the owner\'s cohorts), one wallet\'s orders over a window, one symbol\'s order clusters, order book, squeeze map or book by cohort; walls (large orders) and what became of them',
+    desc: 'Standing orders: resting at one instant (with the owner\'s cohorts), one wallet\'s orders over a window, one symbol\'s order clusters, order book, squeeze map, resting stops over time or book by cohort; walls (large orders) and what became of them',
     options: [
-      view(['open', 'wallet', 'clusters', 'book', 'squeeze', 'book_cohorts', 'walls', 'order_stats']),
-      ['--symbol <s>', 'open, walls: symbol and/or --wallet required; clusters, book, squeeze, book_cohorts: required. With --market spot a pair, e.g. HYPE/USDC'],
+      view(['open', 'wallet', 'clusters', 'book', 'squeeze', 'stop_history', 'book_cohorts', 'walls', 'order_stats']),
+      ['--symbol <s>', 'open, walls: symbol and/or --wallet required; clusters, book, squeeze, stop_history, book_cohorts: required. With --market spot a pair, e.g. HYPE/USDC'],
       ['--market <m>', 'open, clusters, book, book_cohorts, walls, order_stats: perp (default) | spot'],
       ['--wallet <a>', 'open: one wallet\'s resting orders; walls: one wallet\'s walls'],
       ['--address <a>', 'wallet, order_stats: the wallet (required)'],
@@ -220,8 +246,8 @@ export function registerHl(program) {
       ['--order-type <t>', 'open: Limit | Stop Market | Stop Limit | Take Profit Market | Take Profit Limit | Trailing Stop Market'],
       ['--created-from <t>', 'open: placed at or after (ISO-8601 UTC)'],
       ['--created-to <t>', 'open: placed at or before (ISO-8601 UTC)'],
-      ['--from <t>', 'wallet, order_stats: window start (default 7 days before --to); walls, book_cohorts: default 24 hours before --to'],
-      ['--to <t>', 'wallet, walls, order_stats: window end (default the newest snapshot; book_cohorts: now); at most 30 days after --from (wallet), 7 days (the others)'],
+      ['--from <t>', 'wallet, order_stats: window start (default 7 days before --to); walls, book_cohorts: default 24 hours before --to; stop_history: default 12 hours before --to, stored from 2026-10-24 (Free plan: the last 30 days)'],
+      ['--to <t>', 'wallet, walls, order_stats: window end (default the newest snapshot; book_cohorts, stop_history: now); at most 30 days after --from (wallet), 7 days (the others)'],
       ['--status <s>', 'wallet: open | filled | partially_filled | canceled_or_expired'],
       ['--min-usd <usd>', 'walls, order_stats: smallest wall in USD, at least 100000 (default walls 1000000, order_stats 100000)'],
       ['--kind <k>', 'walls: both (default) | resting | trigger'],
@@ -235,14 +261,16 @@ export function registerHl(program) {
       ['--interval <i>', 'book_cohorts: one point per 5m | 1h (default) | 1d'],
       ['--side <s>', 'book: both (default) | bid | ask'],
       ['--levels <n>', 'book: price levels per side, best first (default 100, max 1000)'],
+      ['--detail <d>', 'squeeze: full adds each bucket\'s stop-losses and take-profits apart, with sizes and counts, and the stop-clusters-vs-book rows (levels)'],
       LIMIT, CURSOR,
     ],
   });
 
   addTool(hl, 'twaps', {
     tool: 'hl_twaps',
-    desc: 'TWAP status lines across wallets, or one wallet\'s or one TWAP\'s',
+    desc: 'TWAP status lines across wallets, or one wallet\'s or one TWAP\'s; or the TWAP board (--view summary): buy against sell per symbol, the running, waiting and ended TWAPs',
     options: [
+      view(['twaps', 'summary']),
       WALLET,
       ['--twap-id <n>', 'One TWAP: every status line of it'],
       SYMBOL,
@@ -335,6 +363,7 @@ export function registerHl(program) {
       ['--interval <i>', '1h (default) | 4h | 1d; 4h and 1d start at 00:00 UTC'],
       ['--limit <n>', 'Buckets per page, 1-1000 (default 168; with --all 1000)'],
       ['--cursor <c>', 'nextCursor from the previous page, verbatim, with the same symbol, interval, start and end'],
+      ['--include <list>', 'Comma list: holders (HLP, whales, smart and other wallets\' longs and shorts per bucket), oi_fills (a HIP-3 market\'s open interest counted from the fills); the table keeps its columns, --json has these'],
     ],
     human: (r) => (r?.items?.length ? r.items.map((i) => Object.fromEntries(OI_FLOW_COLS.map((c) => [c, i[c]]))) : r),
   });

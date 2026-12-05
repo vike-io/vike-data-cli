@@ -1253,3 +1253,60 @@ questions:
     forbidden: ["vike-data md options-flow", "--symbol"]
     skill: vike-options-vol
     multi_step: false
+
+  - id: cex-orderflow-delta
+    q: "Are takers buying or selling BTC on the exchanges today, hour by hour?"
+    expected_commands:
+      - "vike-data md orderflow"
+      - "vike-data marketdata orderflow"
+    expected_flags: ["--interval"]
+    forbidden: ["vike-data md liquidations", "vike-data hl market"]
+    skill: vike-cex-trade-flow
+    multi_step: false
+
+  - id: cex-whale-trades
+    q: "Show the BTC spot trades of $500k or more from the last day."
+    expected_commands:
+      - "vike-data md trades"
+      - "vike-data marketdata trades"
+    forbidden: ["vike-data hl market", "vike-data md options-trades"]
+    skill: vike-cex-trade-flow
+    multi_step: false
+
+  - id: cex-liq-summary
+    q: "Which coins got liquidated most on the exchanges in the last 4 hours?"
+    expected_commands:
+      - "vike-data md liq-summary"
+      - "vike-data marketdata liq-summary"
+    expected_flags: ["--window"]
+    forbidden: ["vike-data hl liquidations"]
+    skill: vike-perp-liquidations
+    multi_step: false
+
+  - id: hl-liq-cascades
+    q: "What were the biggest Hyperliquid liquidation cascades this week?"
+    expected_commands:
+      - "vike-data hl liquidations"
+    expected_flags: ["--view"]
+    forbidden: ["vike-data md liquidations"]
+    skill: vike-hl-liquidation-radar
+    multi_step: false
+
+  - id: hl-wallet-equity-history
+    q: "How did the equity of Hyperliquid wallet 0xfc667adba8d4837586078f4fdcdc29804337ca06 move over the last month?"
+    expected_commands:
+      - "vike-data hl wallet"
+    expected_flags: ["--view"]
+    forbidden: ["vike-data wallet summary"]
+    skill: vike-hl-trader-profile
+    multi_step: false
+
+  - id: pm-unusual-bets
+    q: "Any unusual bets on Polymarket right now?"
+    expected_commands:
+      - "vike-data polymarket smart-money"
+      - "vike-data pm smart-money"
+    expected_flags: ["--mode"]
+    forbidden: ["vike-data polymarket leaderboard"]
+    skill: vike-polymarket-smart-money
+    multi_step: false
