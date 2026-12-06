@@ -4,7 +4,7 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { Command } from 'commander';
-import { registerPolymarket } from '../src/commands/polymarket.js';
+import { registerPolymarket, unusualRows } from '../src/commands/polymarket.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -47,5 +47,42 @@ describe('polymarket chainlink-prices', () => {
   it('sends only the symbol when no flag is given', async () => {
     const body = await run(['chainlink-prices', 'eth', '--json']);
     expect(body.params.arguments).toEqual({ symbol: 'eth' });
+  });
+});
+
+describe('polymarket smart-money', () => {
+  it('sends no flag that was not given: each mode keeps the server defaults', async () => {
+    expect((await run(['smart-money', '--json'])).params.arguments).toEqual({});
+  });
+
+  it('--mode feed sends the window, filters and cursor', async () => {
+    const body = await run([
+      'smart-money', '--mode', 'feed', '--from-ms', '1796083200000', '--to-ms', '1796169600000', '--side', 'BUY',
+      '--category', 'Crypto', '--min-trade-usd', '1000', '--min-pnl', '5000', '--cursor', 'c1', '--limit', '200', '--json',
+    ]);
+    expect(body.params.name).toBe('polymarket_smart_money');
+    expect(body.params.arguments).toEqual({
+      mode: 'feed', from_ms: '1796083200000', to_ms: '1796169600000', side: 'BUY', category: 'Crypto',
+      min_trade_usd: '1000', min_pnl: '5000', cursor: 'c1', limit: '200',
+    });
+  });
+
+  it('--mode unusual sends block, wallet and condition_id', async () => {
+    const w = '0x' + '1'.repeat(40);
+    const c = '0x' + 'a'.repeat(64);
+    const body = await run(['smart-money', '--mode', 'unusual', '--block', 'resolved', '--wallet', w, '--condition-id', c, '--json']);
+    expect(body.params.arguments).toEqual({ mode: 'unusual', block: 'resolved', wallet: w, condition_id: c });
+  });
+
+  it('the unusual table: position rows in the readable columns; any other answer as served', () => {
+    const row = { wallet: '0xw', condition_id: '0xc', question: 'Q?', outcome: 'Yes', usd: 5000, avg_price: 0.1,
+      score: 7, signals: [['new wallet', 3]], luck_p: 0.01 };
+    expect(unusualRows({ asof: 't', total: 1, rows: [row] })).toEqual([
+      { wallet: '0xw', condition_id: '0xc', question: 'Q?', outcome: 'Yes', usd: 5000, avg_price: 0.1, score: 7 },
+    ]);
+    const accuracy = { rows: [{ band: '5+', positions: 10, won_pct: 20 }] };
+    expect(unusualRows(accuracy)).toBe(accuracy);
+    const feed = { trades: [], has_more: false, next_cursor: null };
+    expect(unusualRows(feed)).toBe(feed);
   });
 });

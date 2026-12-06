@@ -249,6 +249,52 @@ describe('hl liquidations --view heatmap (history)', () => {
   });
 });
 
+// The views and flags of 2026-12-05: each goes to its MCP tool under the tool's own parameter names.
+describe('hl views of 2026-12-05', () => {
+  const W = '0x' + 'ab'.repeat(20);
+  it.each([
+    [['liquidations', '--view', 'cascades', '--symbol', 'BTC', '--min-usd', '5000000', '--gap-s', '120'],
+      'hl_liquidations', { view: 'cascades', symbol: 'BTC', min_usd: '5000000', gap_s: '120' }],
+    [['liquidations', '--view', 'replay', '--symbol', 'ETH', '--start', '2026-12-01T10:00:00.123Z', '--end', '2026-12-01T10:05:00Z'],
+      'hl_liquidations', { view: 'replay', symbol: 'ETH', start: '2026-12-01T10:00:00.123Z', end: '2026-12-01T10:05:00Z' }],
+    [['liquidations', '--view', 'near_liquidation', '--symbol', 'BTC', '--within-pct', '5', '--cohort', 'whales',
+      '--leverage-band', 'over_20x', '--at', '2026-12-01T00:00:00Z'], 'hl_liquidations',
+      { view: 'near_liquidation', symbol: 'BTC', within_pct: '5', cohort: 'whales', leverage_band: 'over_20x', at: '2026-12-01T00:00:00Z' }],
+    [['liquidations', '--view', 'by_cohort', '--axis', 'pnl'], 'hl_liquidations', { view: 'by_cohort', axis: 'pnl' }],
+    [['liquidations', '--view', 'accuracy', '--interval', '1h'], 'hl_liquidations', { view: 'accuracy', interval: '1h' }],
+    [['liquidations', '--include', 'closed_pnl,hlp', '--totals', 'true', '--interval', '1d'], 'hl_liquidations',
+      { include: 'closed_pnl,hlp', totals: 'true', interval: '1d' }],
+    [['liquidations', '--view', 'risk', '--symbol', 'BTC', '--by', 'cohort', '--totals', 'true'], 'hl_liquidations',
+      { view: 'risk', symbol: 'BTC', by: 'cohort', totals: 'true' }],
+    [['wallet', W, '--view', 'equity', '--resolution', '5m', '--include', 'pnl', '--start', '2026-12-01', '--limit', '100',
+      '--cursor', 'c1'], 'hl_wallet',
+      { address: W, view: 'equity', resolution: '5m', include: 'pnl', start: '2026-12-01', limit: '100', cursor: 'c1' }],
+    [['wallet', W, '--view', 'vaults'], 'hl_wallet', { address: W, view: 'vaults' }],
+    [['wallet-activity', W, '--view', 'daily', '--start', '2026-11-01'], 'hl_wallet_activity',
+      { address: W, view: 'daily', start: '2026-11-01' }],
+    [['wallet-activity', W, '--view', 'funding', '--group', 'symbol'], 'hl_wallet_activity',
+      { address: W, view: 'funding', group: 'symbol' }],
+    [['leaderboard', '--symbol', 'ETH', '--sort', 'roi'], 'hl_leaderboard', { symbol: 'ETH', sort: 'roi' }],
+    [['market', '--view', 'oi_board', '--sort', 'change_1h', '--min-oi-usd', '1000000', '--limit', '50'], 'hl_market',
+      { view: 'oi_board', sort: 'change_1h', min_oi_usd: '1000000', limit: '50' }],
+    [['market', '--view', 'entry_profile', '--symbol', 'BTC', '--snapshots', '7', '--at', '1796083200'], 'hl_market',
+      { view: 'entry_profile', symbol: 'BTC', snapshots: '7', at: '1796083200' }],
+    [['market', '--view', 'position_changes', '--symbol', 'BTC', '--window', '15m', '--top', '20', '--min-usd', '50000'],
+      'hl_market', { view: 'position_changes', symbol: 'BTC', window: '15m', top: '20', min_usd: '50000' }],
+    [['market', '--view', 'orderflow', '--symbol', 'xyz:SP500', '--interval', '15m', '--start', '2026-12-01'], 'hl_market',
+      { view: 'orderflow', symbol: 'xyz:SP500', interval: '15m', start: '2026-12-01' }],
+    [['orders', '--view', 'squeeze', '--symbol', 'BTC', '--detail', 'full'], 'hl_orders',
+      { view: 'squeeze', symbol: 'BTC', detail: 'full' }],
+    [['orders', '--view', 'stop_history', '--symbol', 'BTC', '--from', '2026-12-01T00:00:00Z'], 'hl_orders',
+      { view: 'stop_history', symbol: 'BTC', from: '2026-12-01T00:00:00Z' }],
+    [['twaps', '--view', 'summary'], 'hl_twaps', { view: 'summary' }],
+  ])('%j calls %s', async (args, tool, expected) => {
+    const body = await run([...args, '--json']);
+    expect(body.params.name).toBe(tool);
+    expect(body.params.arguments).toEqual(expected);
+  });
+});
+
 describe('hl oi-flow, revisions (paged REST)', () => {
   const page = (ts, nextCursor) => ({ symbol: 'BTC', items: [{ ts }], nextCursor });
 
@@ -257,6 +303,11 @@ describe('hl oi-flow, revisions (paged REST)', () => {
       '--limit', '24'], [page('a', 'c1')]);
     expect(urls[0].pathname).toBe('/v1/hyperliquid/symbols/xyz%3ASP500/oi-flow');
     expect(queries[0]).toEqual({ interval: '4h', start: '2026-11-01', limit: '24' });
+  });
+
+  it('oi-flow: --include goes as include', async () => {
+    const { queries } = await runRest(['oi-flow', 'BTC', '--include', 'holders,oi_fills'], [page('a', null)]);
+    expect(queries[0]).toEqual({ include: 'holders,oi_fills' });
   });
 
   it('oi-flow --all follows nextCursor with 1000-bucket pages', async () => {
