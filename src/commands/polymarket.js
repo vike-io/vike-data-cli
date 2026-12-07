@@ -11,7 +11,7 @@ export function registerPolymarket(program) {
   cmd
     .command('markets')
     .description('Trending Polymarket markets ranked by 24h volume (or --view search / market)')
-    .option('--view <v>', 'trending (default) | search (by slug) | market (one by --condition-id)')
+    .option('--view <v>', 'trending (default) | search (by slug) | market (one by --condition-id, with its question, rules, category and parent event)')
     .option('--category <c>', 'trending: Crypto | Sports | Politics | Pop-Culture | Tech | all (default all)')
     .option('--query <q>', 'search: part of the market slug')
     .option('--active <bool>', 'search: true = only active, false = only closed')
@@ -36,7 +36,7 @@ export function registerPolymarket(program) {
 
   cmd
     .command('market <condition_id>')
-    .description('Deep-dive on one Polymarket market by condition_id')
+    .description('Deep-dive on one Polymarket market by condition_id: question, resolution rules, category, parent event, holders, trades')
     .option('--json', 'Emit JSON')
     .action(async (conditionId, opts) => {
       try {
