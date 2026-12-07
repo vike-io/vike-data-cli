@@ -1,6 +1,6 @@
 ---
 name: vike-polymarket-market-detail
-description: Read one Polymarket market by condition_id - question, outcomes and their token ids, resolution, an hourly probability series, the top 30 holders of each side, the latest 100 trades with wallets, and trade statistics. Use after vike-polymarket-markets when the user asks about one specific market, its holders or what its token ids are.
+description: Read one Polymarket market by condition_id - question, resolution rules, category and tags, parent event, outcomes and their token ids, resolution, an hourly probability series, the top 30 holders of each side, the latest 100 trades with wallets, and trade statistics. Use after vike-polymarket-markets when the user asks about one specific market, its holders or what its token ids are.
 allowed-tools: Bash(vike-data:*)
 ---
 
@@ -24,7 +24,8 @@ vike-data polymarket market 0xbac62ac581be240787167755692fda4e07b3f42fb24f61a5d7
 
 ## What it returns
 
-- Metadata: `question`, `slug`, `category` (can be an empty string), `end_date`, `active`, `closed`, `accepting_orders`, `volume_24h`, total volume, `liquidity`.
+- Metadata: `question`, `description` (Polymarket's resolution rules, the resolution source included), `slug`, `category` (Polymarket's own class: `crypto`, `sports`, `politics`, ...; `null` when unknown) and `tags` (its tag slugs), `end_date`, `active`, `closed`, `accepting_orders`, `volume_24h`, total volume, `liquidity`.
+- Parent event: `event_id`, `event_slug`, `event_title`; every market of a multi-outcome event shares them (`null` when unknown).
 - `outcomes` (labels) and `clob_token_ids`, in the same order: these token ids feed `candles polymarket`, `polymarket orderbook`, `market-stats` and `tape`. Match outcomes to ids by position HERE and by label everywhere else: `polymarket markets` can list the outcomes in another order.
 - `resolution`: `null` while unresolved. Its `resolved_at` can repeat `end_date`; the on-chain time is `resolved_ts_ms` in `vike-data polymarket settlement <condition_id>`.
 - `yes_series` / `no_series`: hourly `mid` for the first and second outcome (named yes/no even on Up/Down or team markets).

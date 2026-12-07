@@ -39,7 +39,7 @@ Use the first of these that is available:
 
 - `search`: the `markets` section lists Polymarket markets by question (`condition_id`, `question`, `end_date`, `volume_24h_usd`); its `predictfun` section holds Predict.fun markets (`market_id`), and `polymarket` holds Polymarket wallets.
 - `--view search` rows, newest `end_date` first: `active`, `closed` (1 or 0), `condition_id`, `end_date` (epoch ms), `neg_risk` (1 or 0), `slug`, `tick_size`, `token_ids`.
-- `--view market`: a list of 0 or 1 such rows plus `source`: `recorded` (a market we recorded) or `catalog` (Polymarket's full list, where `tick_size` and `neg_risk` are `null`). An unknown id is `[]`, not an error.
+- `--view market`: a list of 0 or 1 such rows plus `source`: `recorded` (a market we recorded) or `catalog` (Polymarket's full list, where `tick_size` and `neg_risk` are `null`), and what the market is: `question`, `description` (Polymarket's resolution rules), `outcomes` (in `token_ids` order), `category` and `tags` (Polymarket's own), and the parent event `event_id`, `event_slug`, `event_title` (`null` where unknown; `[]` for `outcomes` and `tags`). An unknown id is `[]`, not an error.
 
 ## Reading
 
