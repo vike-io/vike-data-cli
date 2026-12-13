@@ -54,8 +54,8 @@ on-chain settlements, plus a daily Parquet archive of the full L2 order book sin
 for personal use), **Predict.fun** (prediction markets on BNB Chain: markets, order books, every on-chain fill
 with its wallet, per-wallet positions and P&L, and a wallet leaderboard), and **labelled EVM wallets** on Ethereum and BNB Chain, with Base and HyperEVM
 for the wallet and token tools. The same data is served three ways: an **MCP server** at `https://data.vike.io/mcp` (the one
-this CLI calls), a **REST API** at `https://data.vike.io/v1/`, and the **Parquet archive** at
-`https://data.vike.io/archive/`. Paid plans: https://vike.io/pricing. An account can hold up to 5 keys; archive downloads
+this CLI calls), a **REST API** at `https://data.vike.io/v1/`, and the **Parquet archive** (daily files, each handed
+out as a 1-day download link by `GET /v1/polymarket/archive/url`). Paid plans: https://vike.io/pricing. An account can hold up to 5 keys; archive downloads
 are not counted. The archive manifest and a sample market need no key
 at all. Derivatives market data from centralised exchanges (perp funding, cross-venue spreads, open
 interest and its movers, long/short, liquidations, a carry screener, dated-futures basis, Deribit option flow, skew and DVOL) is served at
@@ -123,7 +123,11 @@ Direct links that need no key:
   [trades.parquet](https://data.vike.io/archive/samples/trades.parquet),
   [l1_quotes.parquet](https://data.vike.io/archive/samples/l1_quotes.parquet))
 
-Archive layout: `https://data.vike.io/archive/venue=polymarket/date=YYYY-MM-DD/{book_events,trades,l1_quotes}.parquet`.
+Archive files have no direct URL (a direct `/archive/venue=...` path answers 410): ask the API for a link that works
+for one day, `GET https://data.vike.io/v1/polymarket/archive/url?date=YYYY-MM-DD&stream=trades`. `stream` is
+`book_events`, `trades` or `l1_quotes`; the whole day is a `trades` file, the order book comes per series (`&asset=btc&tenor=5m`)
+or per category (`&category=sports`); `&redirect=true` answers 302 straight to the file. A free key gets 2 dates a
+month, each older than 14 days; the Files plan gets every day.
 A full-day `book_events` file is several GB; `trades` is around 12 MB.
 
 ```bash
@@ -133,8 +137,8 @@ curl -O https://data.vike.io/archive/samples/trades.parquet
 
 # Free key: one full day of the Polymarket tape, and a day of BTC cohort positioning
 export VIKE_API_KEY=vk_...
-curl -H "X-API-KEY: $VIKE_API_KEY" -C - -o polymarket-trades-2026-10-16.parquet \
-  "https://data.vike.io/archive/venue=polymarket/date=2026-10-16/trades.parquet"
+curl -L -H "X-API-KEY: $VIKE_API_KEY" -o polymarket-trades-2026-10-16.parquet \
+  "https://data.vike.io/v1/polymarket/archive/url?date=2026-10-16&stream=trades&redirect=true"
 curl -H "X-API-KEY: $VIKE_API_KEY" \
   "https://data.vike.io/v1/hyperliquid/coins/BTC/cohort-metrics?axis=size&hours=24"
 ```
