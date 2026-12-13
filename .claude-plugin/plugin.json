@@ -1,7 +1,7 @@
 {
   "name": "vike",
-  "version": "0.37.1",
-  "description": "Hyperliquid, Polymarket and on-chain wallet data for your agent: the Vike agent skills and the Vike MCP server (https://data.vike.io/mcp). Free, no signup: 50 requests a day, 400 with a free account.",
+  "version": "0.37.2",
+  "description": "Hyperliquid, Polymarket, Predict.fun, CEX perps and on-chain wallet data for your agent: the Vike agent skills and the Vike MCP server (https://data.vike.io/mcp). Free, no signup: 50 requests a day, 400 with a free account.",
   "author": {
     "name": "Vike",
     "url": "https://vike.io"

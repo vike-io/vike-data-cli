@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.37.2
+
+### Patch Changes
+
+- README and package description: the title and the npm description name Predict.fun, CEX perps and options, and wallets on Base and HyperEVM; Claude users connect from Claude's connectors directory (Vike Data API); the MCP server's 116 ready-made prompts and where they are listed.
+
 ## 0.37.1
 
 ### Patch Changes
