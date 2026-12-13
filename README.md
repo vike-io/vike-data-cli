@@ -1,4 +1,4 @@
-# Vike Data — Hyperliquid, Polymarket and on-chain wallets for your AI agent
+# Vike Data — Hyperliquid, Polymarket, Predict.fun, CEX perps and on-chain wallets for your AI agent
 **Free, MIT, no signup.** 50 requests a day without an account, 400 with a free one (`vike-data login`, one click).
 
 ![Demo: a free anonymous query from the terminal](https://raw.githubusercontent.com/vike-io/vike-data-cli/main/docs/demo.gif)
@@ -171,8 +171,13 @@ Cursor, in `~/.cursor/mcp.json`:
 }
 ```
 
-**Claude Desktop needs no key:** Settings → Connectors → Add custom connector, URL
-`https://data.vike.io/mcp`, leave the OAuth fields empty, then log in to Vike and click Allow.
+**Claude (web and Desktop) needs no key:** find **Vike Data API** in Claude's connectors directory
+([claude.ai/directory/connectors/vike-data-api](https://claude.ai/directory/connectors/vike-data-api)) → Connect, then sign
+in on vike.io. Or Settings → Connectors → Add custom connector, URL `https://data.vike.io/mcp`, OAuth fields left empty.
+
+The server also ships 116 ready-made prompts (`prompts/list`): coin briefings, wallet checks, Hyperliquid cohorts,
+CEX funding and open interest, Polymarket and Predict.fun scenarios. Full list:
+[vike.io/data/api#mcp-prompts](https://vike.io/data/api#mcp-prompts).
 Setup for Gemini CLI, VS Code and other clients: [vike.io/docs/ai/data/setup](https://vike.io/docs/ai/data/setup).
 
 ```bash
