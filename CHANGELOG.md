@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.38.0
+
+### Minor Changes
+
+- The package is now `@vike-io/data-cli` (Vike Data API CLI); `@vike-io/cli` ends at 0.37 and is deprecated. The command
+  is still `vike-data`, and `~/.vike` (sign-in, key, anonymous token) carries over. Both packages install `vike-data`,
+  so switch with `npm uninstall -g @vike-io/cli && npm i -g @vike-io/data-cli`. The update notice, the install hint,
+  the skills' install lines and the README name the new package.
+
 ## 0.37.2
 
 ### Patch Changes

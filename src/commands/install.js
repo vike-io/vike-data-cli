@@ -34,13 +34,13 @@ function readSkillSource() {
     const candidate = resolve(root, rel);
     if (existsSync(candidate)) return readFileSync(candidate, 'utf8');
   }
-  throw new Error(`SKILL.md not found under ${root}. Reinstall @vike-io/cli.`);
+  throw new Error(`SKILL.md not found under ${root}. Reinstall @vike-io/data-cli.`);
 }
 
 function readGenericSource() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
   const p = resolve(root, 'vike-generic.md');
-  if (!existsSync(p)) throw new Error(`vike-generic.md not found under ${root}. Reinstall @vike-io/cli.`);
+  if (!existsSync(p)) throw new Error(`vike-generic.md not found under ${root}. Reinstall @vike-io/data-cli.`);
   return readFileSync(p, 'utf8');
 }
 

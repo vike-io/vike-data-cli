@@ -16,7 +16,7 @@ import { join } from 'node:path';
 const CONFIG_DIR = join(homedir(), '.vike');
 const CHECK_FILE = join(CONFIG_DIR, 'update-check.json');
 const LAST_VERSION_FILE = join(CONFIG_DIR, 'last-version.json');
-const PACKAGE_NAME = '@vike-io/cli';
+const PACKAGE_NAME = '@vike-io/data-cli';
 const REGISTRY = 'https://registry.npmjs.org';
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // 1 day
 

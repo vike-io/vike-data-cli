@@ -17,7 +17,7 @@ should be considered unsupported.
 Email: **security@vike.io**
 
 What to include:
-- Affected version (e.g. `@vike-io/cli@0.6.0`)
+- Affected version (e.g. `@vike-io/data-cli@0.38.0`)
 - Steps to reproduce
 - Impact (what an attacker can do)
 - Suggested fix if you have one
@@ -33,7 +33,7 @@ After a fix lands we will:
 ## Scope
 
 In scope:
-- `@vike-io/cli` itself (this repo)
+- `@vike-io/data-cli` itself (this repo)
 - Skill playbooks under `skills/`
 - The CLI's interaction with the MCP endpoint at `https://data.vike.io/mcp`
 
