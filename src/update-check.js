@@ -42,19 +42,15 @@ function cmpSemver(a, b) {
   return 0;
 }
 
-// Synchronous: read whatever the background process last cached.
-// Returns a notification string or null. Call at startup.
-export function getUpdateNotification(currentVersion) {
+// 0.37.3 is the last @vike-io/cli: the package is @vike-io/data-cli from 0.38.0, so there is no newer version here to
+// offer. Every run says how to move (the opt-outs above still silence it); both packages install `vike-data`, so the
+// old one must go first.
+export function getUpdateNotification() {
   if (suppressed()) return null;
-  const cache = readCache();
-  if (!cache || !cache.latest) return null;
-  if (cmpSemver(cache.latest, currentVersion) > 0) {
-    return (
-      `\n  Update available: ${currentVersion} → ${cache.latest}\n` +
-      `  Run: npm install -g ${PACKAGE_NAME}\n`
-    );
-  }
-  return null;
+  return (
+    `\n  ${PACKAGE_NAME} is now @vike-io/data-cli (same vike-data command; your ~/.vike sign-in and key stay).\n` +
+    `  Run: npm uninstall -g ${PACKAGE_NAME} && npm i -g @vike-io/data-cli\n`
+  );
 }
 
 // Fire the check as a detached subprocess. Doesn't block process exit.

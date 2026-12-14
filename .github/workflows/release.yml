@@ -33,4 +33,4 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" \
             --title "${GITHUB_REF_NAME}" \
             --generate-notes \
-            --latest
+            --latest=false   # 0.37.3 follows 0.38.0 of @vike-io/data-cli: GitHub keeps 0.38.0 as Latest

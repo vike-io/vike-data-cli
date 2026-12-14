@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.37.3
+
+### Patch Changes
+
+- The last `@vike-io/cli`: the package is `@vike-io/data-cli` from 0.38.0 (same `vike-data` command; `~/.vike`
+  carries over). Every run now prints how to switch: `npm uninstall -g @vike-io/cli && npm i -g @vike-io/data-cli`
+  (`NO_UPDATE_NOTIFIER=1`, `VIKE_NO_UPDATE_CHECK=1` or `CI` silence it).
+
 ## 0.37.2
 
 ### Patch Changes
