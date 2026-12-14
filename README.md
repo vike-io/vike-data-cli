@@ -29,24 +29,27 @@ Ask your agent in plain words; each row is one skill it picks up.
 ```
 /plugin marketplace add vike-io/vike-data-cli     # Claude Code
 npx skills add vike-io/vike-data-cli              # Cursor, Codex, Copilot and others
-npm i -g @vike-io/cli                             # the CLI (Node 22+)
-npx @vike-io/cli install --cursor                 # one agent's rules, no global install (--copilot, --agents, --all)
+npm i -g @vike-io/data-cli                             # the CLI (Node 22+)
+npx @vike-io/data-cli install --cursor                 # one agent's rules, no global install (--copilot, --agents, --all)
 ```
 ChatGPT, Gemini or any other assistant: paste [`vike-generic.md`](vike-generic.md) into its instructions (or
-`npx @vike-io/cli install --generic` writes it here) and connect `https://data.vike.io/mcp` in its settings.
+`npx @vike-io/data-cli install --generic` writes it here) and connect `https://data.vike.io/mcp` in its settings.
 Claude Code, step two: `/plugin install vike@vike-io` (the skills plus the Vike MCP server). The MCP server works
 without signing in: 50 requests a day on a free anonymous token, saved in `~/.vike/config.json` and shared with the
 CLI. For 400 run `vike-data login`: Claude Code's own sign-in to the server (`/mcp`) applies after that, or whenever no
 anonymous token is saved.
 
-> Repo + package: `@vike-io/cli` (npm) · `vike-io/vike-data-cli` (GitHub) · binary: `vike-data`
+> Repo + package: `@vike-io/data-cli` (npm) · `vike-io/vike-data-cli` (GitHub) · binary: `vike-data`
+>
+> **Had `@vike-io/cli`?** It is now `@vike-io/data-cli` (0.38.0 on). Both install `vike-data`, so remove the old one
+> first: `npm uninstall -g @vike-io/cli && npm i -g @vike-io/data-cli`. Your sign-in and key in `~/.vike` stay.
 
-[![npm version](https://img.shields.io/npm/v/@vike-io/cli.svg)](https://www.npmjs.com/package/@vike-io/cli)
+[![npm version](https://img.shields.io/npm/v/@vike-io/data-cli.svg)](https://www.npmjs.com/package/@vike-io/data-cli)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.12-brightgreen.svg)](https://nodejs.org)
 [![skills.sh](https://skills.sh/b/vike-io/vike-data-cli)](https://skills.sh/vike-io/vike-data-cli)
 
-**`@vike-io/cli` is an open-source (MIT) command-line client and agent skill pack for the free
+**`@vike-io/data-cli` is an open-source (MIT) command-line client and agent skill pack for the free
 [Vike Data API](https://vike.io/data/).** One free API key covers **Hyperliquid** (traders,
 positions, fills, funding, liquidations, candles, and hourly long/short positioning by wallet
 cohort), **Polymarket** (markets, the trade and event tape, order-book snapshots, candles and
@@ -301,7 +304,7 @@ vike-data install --all        # all four
 vike-data install --generic    # ./vike-generic.md: paste into ChatGPT, Gemini or any assistant's instructions
 ```
 
-Without a global install: `npx @vike-io/cli install --cursor` (any flag above).
+Without a global install: `npx @vike-io/data-cli install --cursor` (any flag above).
 
 `vike-data install` replaces only its own `<!-- vike-skill:begin -->` ... `<!-- vike-skill:end -->`
 block in files it does not own.

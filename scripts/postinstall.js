@@ -1,7 +1,7 @@
 // Postinstall — print a friendly setup hint on global install only.
 //
 // Three defensive guards:
-// 1. Local installs (`npm i @vike-io/cli` inside a project) get nothing —
+// 1. Local installs (`npm i @vike-io/data-cli` inside a project) get nothing —
 //    the hint would be noise. Only global installs (`-g`) print.
 // 2. Non-TTY environments (CI, scripts, docker build) get nothing —
 //    nothing in here is interactive, but defensively short-circuit so a
@@ -23,7 +23,7 @@ if (!isGlobal || !hasTTY || isQuiet) {
 try {
   const lines = [
     '',
-    '  @vike-io/cli installed.',
+    '  @vike-io/data-cli installed.',
     '',
     '  Next steps:',
     '    vike-data token search BTC      — your first query, no account needed (50 requests a day)',

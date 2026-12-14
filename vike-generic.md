@@ -12,7 +12,7 @@ All data comes from the MCP server **`https://data.vike.io/mcp`**. Add it once, 
   Sign in with OAuth, or send the header `X-API-KEY: vk_…` where ChatGPT offers a header field. Which plans and
   menus offer custom connectors is up to OpenAI.
 - **Cursor, VS Code, Claude Code, Gemini CLI, Codex:** one command, with Node.js installed:
-  `npx @vike-io/cli mcp add --cursor` (or `--vscode`, `--claude-code`, `--gemini`, `--codex`; several at once are fine). It
+  `npx @vike-io/data-cli mcp add --cursor` (or `--vscode`, `--claude-code`, `--gemini`, `--codex`; several at once are fine). It
   writes the server into the client's settings with a free token, so nothing is copied by hand.
 - **Other clients:** https://vike.io/data/api#mcp-clients
 

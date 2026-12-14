@@ -40,7 +40,7 @@ describe('npm pack', { timeout: 60_000 }, () => {
       expect(out).toMatch(/Usage: vike-data/);
 
       // 4. Critical sanity: the skills/ folder ships with the package
-      const skillsDir = join(work, 'node_modules', '@vike-io', 'cli', 'skills');
+      const skillsDir = join(work, 'node_modules', '@vike-io', 'data-cli', 'skills');
       expect(existsSync(skillsDir), 'skills/ must ship in the tarball').toBe(true);
       const skills = readdirSync(skillsDir).filter((d) => d.startsWith('vike-'));
       expect(skills.length, 'at least 20 skills ship').toBeGreaterThanOrEqual(20);
