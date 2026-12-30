@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.2
+
+### Patch Changes
+
+- On a Node.js older than 22.12 `vike-data` says which version it needs and where to get it. Before, it ended in a `SyntaxError`.
+
 ## 0.38.1
 
 ### Patch Changes
