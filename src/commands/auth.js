@@ -15,7 +15,7 @@ export async function saveLogin(save, cred) {
 }
 
 const HEADLESS_HELP = `
-With no --api-key, login opens the browser: sign in on vike.io (Google, GitHub, X or email) and click Allow.
+With no --api-key, login opens the browser: sign in on vike.io (Google, GitHub or email) and approve.
 The browser then returns to http://127.0.0.1:<port> on THIS machine, and the CLI saves the sign-in to
 ~/.vike/config.json and refreshes it by itself. On a server with no browser, use --api-key (a key from
 https://vike.io/account?tab=api-keys), or run \`vike-data login --no-browser --port 8765\` there, forward

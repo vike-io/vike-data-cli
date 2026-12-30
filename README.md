@@ -71,7 +71,7 @@ vike-data token search PEPE                      # works with no account: 50 req
 vike-data perp top-traders --window 7d           # Hyperliquid wallets ranked by PnL
 vike-data candles hl BTC --interval 1h --limit 48
 vike-data polymarket markets --category Crypto   # trending markets by 24h volume
-vike-data login                                  # 400 a day: opens the browser, sign in on vike.io, click Allow
+vike-data login                                  # 400 a day: opens the browser, sign in on vike.io and approve
 vike-data doctor                                 # Node version, credential, MCP connectivity, tool list
 ```
 
@@ -82,8 +82,8 @@ stays clean JSON); at the limit the command prints the server's message and exit
 `vike-data login` (or `login --api-key`) gives 400 a day and replaces the anonymous token, which is
 claimed for your account. `VIKE_NO_ANON=1` turns the anonymous token off.
 
-`vike-data login` opens vike.io in your browser. Sign in (Google, GitHub, X or email; a new account is
-free), click **Allow**, and the CLI saves the sign-in to `~/.vike/config.json` and refreshes it by
+`vike-data login` opens vike.io in your browser. Sign in (Google, GitHub or email; a new account is
+free), approve the connection, and the CLI saves the sign-in to `~/.vike/config.json` and refreshes it by
 itself. `--no-browser` prints the URL instead of opening it.
 
 **Or use an API key** (servers, CI, scripts): get a free key at

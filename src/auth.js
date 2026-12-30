@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { URL } from 'node:url';
-import { oauthPost, tokenFields } from './oauth.js';
+import { refreshTokens, tokenFields } from './oauth.js';
 import { readPackageVersion } from './util.js';
 
 const CONFIG_DIR = join(homedir(), '.vike');
@@ -229,15 +229,11 @@ async function refresh(stale) {
       if (!o?.refresh_token || o.refresh_token === refused) break;
       if (o.access_token !== stale && fresh(o)) return o;
       try {
-        const t = await oauthPost('/oauth/token', {
-          grant_type: 'refresh_token', refresh_token: o.refresh_token,
-          client_id: o.client_id, client_secret: o.client_secret,
-        });
-        const next = { ...o, ...tokenFields(t, o.refresh_token) };
+        const next = { ...o, ...tokenFields(await refreshTokens(o), o.refresh_token) };
         writeConfig({ ...readConfig(), oauth: next });
         return next;
       } catch (err) {
-        if (!err.oauthError) throw err;      // vike.io unreachable: no reason to sign in again
+        if (!err.oauthError) throw err;      // server unreachable: no reason to sign in again
         refused = o.refresh_token;
       }
     }

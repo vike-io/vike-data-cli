@@ -3,7 +3,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "version": "0.38.0",
+  "version": "0.38.1",
   "description": "Vike Data API CLI (vike-data), agent skills and MCP client for the free Vike Data API: Hyperliquid, Polymarket and Predict.fun, CEX perps and options, and labelled wallets on Ethereum, BNB Chain, Base and HyperEVM",
   "type": "module",
   "main": "src/index.js",
