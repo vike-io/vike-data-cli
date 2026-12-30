@@ -490,6 +490,19 @@ describe('whoami / logout', () => {
     expect(readConfig().oauth).toEqual(NEW_CLIENT);
   });
 
+  it('logout: a server that cannot revoke its short-lived access token still counts as revoked, its refresh token not', async () => {
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    for (const refused of ['access_token', 'refresh_token']) {
+      oauthConfig({ ...NEW_CLIENT, client_secret: undefined });
+      mockFetch((url, init) => (form(init).token_type_hint === refused
+        ? reply(400, { error: 'unsupported_token_type' })
+        : reply(200, {})));
+      await run(registerLogout, ['logout']);
+    }
+    expect(out.mock.calls.map(([line]) => JSON.parse(line).revoked)).toEqual([true, false]);
+  });
+
   it('logout: a failed refresh-token revoke still revokes the access token, says revoked false and where to revoke', async () => {
     oauthConfig();
     const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);

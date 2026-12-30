@@ -78,12 +78,15 @@ export function tokenFields(t, refreshToken) {
   };
 }
 
-// Both tokens, each tried whatever happens to the other; true only if every revocation was accepted.
+// Both tokens, each tried whatever happens to the other; true only if every revocation was accepted. The server of
+// today cannot revoke an access token (it ends by itself within minutes): that refusal is not a failure.
 export async function revoke(o) {
   const results = await Promise.allSettled([[o.refresh_token, 'refresh_token'], [o.access_token, 'access_token']]
     .filter(([token]) => token)
     .map(([token, hint]) => postForm(o.revocation_endpoint ?? OLD_SERVER.revocation_endpoint, {
       token, token_type_hint: hint, client_id: o.client_id, client_secret: o.client_secret,
+    }).catch((err) => {
+      if (hint !== 'access_token' || err.oauthError !== 'unsupported_token_type') throw err;
     })));
   return results.every((r) => r.status === 'fulfilled');
 }
