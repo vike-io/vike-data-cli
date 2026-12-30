@@ -1,15 +1,18 @@
-// Browser sign-in: OAuth 2.1 authorization code + PKCE (S256) against vike.io, with a loopback redirect. The
-// browser hands the code to a listener on 127.0.0.1 on THIS machine; the server has no device-code flow.
+// Browser sign-in: OAuth 2.1 authorization code + PKCE (S256) at the server data.vike.io names, with a loopback
+// redirect. The browser hands the code to a listener on 127.0.0.1 on THIS machine.
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { URL, URLSearchParams } from 'node:url';
 import { readPackageVersion } from './util.js';
 
-export const ISSUER = 'https://vike.io';
+// Names the server that signs users in. Its address is never written here: it moved once (2026-12-07), and a CLI that
+// had it hardcoded could no longer sign anyone in.
+const RESOURCE_METADATA = 'https://data.vike.io/.well-known/oauth-protected-resource';
+// A sign-in saved before that move carries no endpoints: vike.io's own server still refreshes and revokes it.
+const OLD_SERVER = { token_endpoint: 'https://vike.io/oauth/token', revocation_endpoint: 'https://vike.io/oauth/revoke' };
 const USER_AGENT = `vike-cli/${readPackageVersion()}`;
 const CLIENT_NAME = 'vike-data CLI';
-const SCOPE = 'mcp:tools';
 const LOGIN_TIMEOUT_MS = 5 * 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -20,34 +23,54 @@ export function pkce() {
   return { verifier, challenge: b64url(createHash('sha256').update(verifier).digest()) };
 }
 
-// POST to vike.io: a form, or JSON for the registration. A refusal throws with the OAuth error code in `oauthError`
-// (no code: vike.io down or unreachable). Neither message carries a token or secret.
-export async function oauthPost(path, params, { json = false } = {}) {
+// One request to a sign-in server. A refusal throws with the OAuth error code in `oauthError` (no code: the server is
+// down or unreachable). Neither message carries a token or secret.
+async function request(url, init = {}) {
   let resp;
   try {
-    resp = await fetch(ISSUER + path, {
-      method: 'POST',
-      headers: { 'User-Agent': USER_AGENT, ...(json ? { 'Content-Type': 'application/json' } : {}) },
-      body: json ? JSON.stringify(params) : new URLSearchParams(params),
+    resp = await fetch(url, {
+      ...init,
+      headers: { 'User-Agent': USER_AGENT, ...init.headers },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (err) {
-    throw new Error(`Could not reach ${ISSUER}: ${err.message}`);
+    throw new Error(`Could not reach ${new URL(url).origin}: ${err.message}`);
   }
   const body = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     const why = body.error ?? `HTTP ${resp.status}`;
     throw Object.assign(
-      new Error(`${ISSUER}${path} refused: ${why}${body.error_description ? ` (${body.error_description})` : ''}`),
+      new Error(`${url} refused: ${why}${body.error_description ? ` (${body.error_description})` : ''}`),
       { oauthError: body.error },
     );
   }
   return body;
 }
 
+// A form POST; a parameter with no value (a public client has no secret) is left out.
+const postForm = (url, params) => request(url, {
+  method: 'POST', body: new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined)),
+});
+
+// The server that signs users in now, and what to ask it for (RFC 9728, RFC 8414).
+async function signInServer() {
+  const api = await request(RESOURCE_METADATA);
+  const issuer = api.authorization_servers?.[0];
+  if (!issuer) throw new Error(`${RESOURCE_METADATA} names no sign-in server`);
+  const metadata = `${issuer}/.well-known/oauth-authorization-server`;
+  const s = await request(metadata);
+  if (s.issuer !== issuer) throw new Error(`${metadata} names another issuer`);
+  return { ...s, resource: api.resource, scope: api.scopes_supported.join(' ') };
+}
+
+// A saved sign-in's new tokens, from the server that issued it.
+export const refreshTokens = (o) => postForm(o.token_endpoint ?? OLD_SERVER.token_endpoint, {
+  grant_type: 'refresh_token', refresh_token: o.refresh_token, client_id: o.client_id, client_secret: o.client_secret,
+});
+
 // A token response -> what the config keeps. expires_at is absolute, so any process can tell it is due.
 export function tokenFields(t, refreshToken) {
-  if (!t.access_token) throw new Error(`${ISSUER} sent no access token`);
+  if (!t.access_token) throw new Error('The sign-in server sent no access token');
   return {
     access_token: t.access_token,
     refresh_token: t.refresh_token ?? refreshToken,
@@ -59,7 +82,7 @@ export function tokenFields(t, refreshToken) {
 export async function revoke(o) {
   const results = await Promise.allSettled([[o.refresh_token, 'refresh_token'], [o.access_token, 'access_token']]
     .filter(([token]) => token)
-    .map(([token, hint]) => oauthPost('/oauth/revoke', {
+    .map(([token, hint]) => postForm(o.revocation_endpoint ?? OLD_SERVER.revocation_endpoint, {
       token, token_type_hint: hint, client_id: o.client_id, client_secret: o.client_secret,
     })));
   return results.every((r) => r.status === 'fulfilled');
@@ -93,7 +116,7 @@ function page(res, status, text) {
 }
 
 // Resolves to the code of the redirect that carries our state. A request with another state (a stale tab, or not
-// from vike.io) gets an error page and the wait goes on.
+// from the sign-in) gets an error page and the wait goes on.
 function waitForCode(server, state, timeoutMs) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(
@@ -124,7 +147,7 @@ function waitForCode(server, state, timeoutMs) {
 // with no token checks the client and nothing else: invalid_client, or invalid_request for a known one.
 async function clientKnown(c) {
   try {
-    await oauthPost('/oauth/token', { grant_type: 'refresh_token', client_id: c.client_id, client_secret: c.client_secret });
+    await refreshTokens({ ...c, refresh_token: undefined });
   } catch (err) {
     return err.oauthError !== 'invalid_client';
   }
@@ -133,26 +156,25 @@ async function clientKnown(c) {
 
 function savedPort(saved) {
   try {
-    return saved?.client_id && saved.client_secret ? Number(new URL(saved.redirect_uri).port) : 0;
+    return saved?.client_id ? Number(new URL(saved.redirect_uri).port) : 0;
   } catch {
     return 0;
   }
 }
 
 // The whole sign-in; resolves to the config's `oauth` object. The saved client is re-used on its own port (its
-// redirect_uri must match exactly); a busy port, or no saved client, registers a new one on a free port. `port`
-// (--port) asks for one port: the saved client if it is its port, else a new client there.
+// redirect_uri must match exactly); a busy port, or no saved client, registers a new one on a free port. A client
+// saved from another server is not re-used. `port` (--port) asks for one port: the saved client if it is its port,
+// else a new client there.
 export async function browserLogin({
   saved, port, browser = true, open = openBrowser, log = () => {}, timeoutMs = LOGIN_TIMEOUT_MS,
 } = {}) {
-  let client = null;
   let server;
   const savedAt = savedPort(saved);
   const want = port || savedAt;
   if (want) {
     try {
       server = await listen(want);
-      if (want === savedAt) client = saved;
     } catch (err) {
       if (port) throw new Error(`Cannot listen on 127.0.0.1:${port} (${err.code}): choose another --port`);
       // the saved port is taken: a new client on another port
@@ -160,18 +182,29 @@ export async function browserLogin({
   }
   if (!server) server = await listen(0);
   try {
-    if (client && !(await clientKnown(client))) client = null;
-    if (!client) {
-      const redirectUri = `http://127.0.0.1:${server.address().port}/callback`;
-      const r = await oauthPost('/oauth/register',
-        { client_name: CLIENT_NAME, redirect_uris: [redirectUri], scope: SCOPE }, { json: true });
-      client = { client_id: r.client_id, client_secret: r.client_secret, redirect_uri: redirectUri };
+    const as = await signInServer();
+    const reuse = saved?.issuer === as.issuer && savedAt === server.address().port && await clientKnown(saved);
+    const client = {
+      client_id: saved?.client_id,
+      redirect_uri: `http://127.0.0.1:${server.address().port}/callback`,
+      issuer: as.issuer, token_endpoint: as.token_endpoint, revocation_endpoint: as.revocation_endpoint,
+    };
+    if (!reuse) {
+      const r = await request(as.registration_endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        // a public client: a secret kept on the user's machine would protect nothing, PKCE guards the code
+        body: JSON.stringify({
+          client_name: CLIENT_NAME, redirect_uris: [client.redirect_uri], scope: as.scope, token_endpoint_auth_method: 'none',
+        }),
+      });
+      client.client_id = r.client_id;
     }
     const { verifier, challenge } = pkce();
     const state = b64url(randomBytes(16));
-    const url = `${ISSUER}/oauth/authorize?${new URLSearchParams({
+    const url = `${as.authorization_endpoint}?${new URLSearchParams({
       response_type: 'code', client_id: client.client_id, redirect_uri: client.redirect_uri,
-      code_challenge: challenge, code_challenge_method: 'S256', scope: SCOPE, state,
+      code_challenge: challenge, code_challenge_method: 'S256', scope: as.scope, state, resource: as.resource,
     })}`;
     const answer = waitForCode(server, state, timeoutMs);
     const back = new URL(client.redirect_uri);
@@ -185,14 +218,11 @@ export async function browserLogin({
     log(`Waiting for the browser at ${back.origin} (${Math.round(timeoutMs / 60_000)} minutes; Ctrl+C cancels)...`);
     if (browser) open(url);
     const code = await answer;
-    const t = await oauthPost('/oauth/token', {
+    const t = await postForm(as.token_endpoint, {
       grant_type: 'authorization_code', code, redirect_uri: client.redirect_uri, code_verifier: verifier,
-      client_id: client.client_id, client_secret: client.client_secret,
+      client_id: client.client_id, resource: as.resource,
     });
-    return {
-      client_id: client.client_id, client_secret: client.client_secret, redirect_uri: client.redirect_uri,
-      ...tokenFields(t),
-    };
+    return { ...client, ...tokenFields(t) };
   } finally {
     server.close();     // idle connections close now; a page being sent ends with Connection: close
   }

@@ -36,7 +36,18 @@ const busy = () => { throw Object.assign(new Error('EPERM: operation not permitt
 
 const DIR = join(homedir(), '.vike');
 const CONFIG = join(DIR, 'config.json');
+// A sign-in saved before 2026-12-07, when vike.io itself was the sign-in server: no issuer, no endpoints, a client secret.
 const CLIENT = { client_id: 'vk_cid_saved', client_secret: 'vk_csk_saved', redirect_uri: 'http://127.0.0.1:1/callback' };
+// The sign-in server data.vike.io names now, and a client saved from it: public, so no secret.
+const RESOURCE = 'https://data.vike.io/.well-known/oauth-protected-resource';
+const SERVER = {
+  issuer: 'https://signin.invalid',
+  token_endpoint: 'https://signin.invalid/oauth2/token',
+  revocation_endpoint: 'https://signin.invalid/oauth2/revoke',
+};
+const METADATA = 'https://signin.invalid/.well-known/oauth-authorization-server';
+const REGISTER = 'https://signin.invalid/oauth2/register';
+const NEW_CLIENT = { client_id: 'client_saved', redirect_uri: 'http://127.0.0.1:1/callback', ...SERVER };
 const TOKENS = { access_token: 'vk_oat_new', token_type: 'Bearer', expires_in: 3600, refresh_token: 'vk_ort_new' };
 const at = (ms) => new Date(Date.now() + ms).toISOString();
 
@@ -58,12 +69,22 @@ function mockFetch(handler) {
   return fn;
 }
 
-// vike.io's side of a browser login: registration and the code exchange.
+// The servers' side of a browser login: who signs users in, the registration and the code exchange.
 const server = (url, init) => {
-  if (url === 'https://vike.io/oauth/register') return reply(201, { client_id: 'vk_cid_new', client_secret: 'vk_csk_new' });
-  if (url === 'https://vike.io/oauth/token') return reply(200, TOKENS);
+  if (url === RESOURCE) {
+    return reply(200, {
+      resource: 'https://data.vike.io/mcp', authorization_servers: [SERVER.issuer], scopes_supported: ['profile', 'email'],
+    });
+  }
+  if (url === METADATA) {
+    return reply(200, { ...SERVER, authorization_endpoint: 'https://signin.invalid/oauth2/authorize', registration_endpoint: REGISTER });
+  }
+  if (url === REGISTER) return reply(201, { client_id: 'client_new' });
+  if (url === SERVER.token_endpoint) return reply(200, TOKENS);
   throw new Error(`unexpected request ${url} ${init.method}`);
 };
+const sent = (fetchMock, url) => fetchMock.mock.calls.filter(([u]) => u === url).map(([, init]) => init.body);
+const registered = (fetchMock) => sent(fetchMock, REGISTER).map((body) => JSON.parse(body));
 
 // Plays the browser: vike.io sends it back to the loopback redirect_uri with these query parameters.
 function browser(query = (u) => ({ code: 'vk_oac_1', state: u.searchParams.get('state') })) {
@@ -113,68 +134,90 @@ describe('browser login', () => {
     expect(pkce().verifier).not.toBe(a.verifier);
   });
 
-  it('no saved client: a free port, that exact redirect_uri registered, the code exchanged with the verifier', async () => {
+  it('no saved client: signs in at the server data.vike.io names, on a free port, with PKCE and no secret', async () => {
     const fetchMock = mockFetch(server);
     const { open, seen } = browser();
     const o = await browserLogin({ open });
 
     expect(o.redirect_uri).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/callback$/);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body))
-      .toEqual({ client_name: 'vike-data CLI', redirect_uris: [o.redirect_uri], scope: 'mcp:tools' });
+    expect(registered(fetchMock)).toEqual([{
+      client_name: 'vike-data CLI', redirect_uris: [o.redirect_uri], scope: 'profile email', token_endpoint_auth_method: 'none',
+    }]);
 
     const authorize = seen[0];
-    expect(authorize.origin + authorize.pathname).toBe('https://vike.io/oauth/authorize');
+    expect(authorize.origin + authorize.pathname).toBe('https://signin.invalid/oauth2/authorize');
     const q = Object.fromEntries(authorize.searchParams);
     expect(q).toMatchObject({
-      response_type: 'code', client_id: 'vk_cid_new', redirect_uri: o.redirect_uri,
-      code_challenge_method: 'S256', scope: 'mcp:tools',
+      response_type: 'code', client_id: 'client_new', redirect_uri: o.redirect_uri,
+      code_challenge_method: 'S256', scope: 'profile email', resource: 'https://data.vike.io/mcp',
     });
     expect(q.state).toMatch(/^[A-Za-z0-9_-]{22}$/);
 
-    const exchange = form(fetchMock.mock.calls[1][1]);
-    expect(exchange).toMatchObject({
-      grant_type: 'authorization_code', code: 'vk_oac_1', redirect_uri: o.redirect_uri,
-      client_id: 'vk_cid_new', client_secret: 'vk_csk_new',
+    const exchange = Object.fromEntries(sent(fetchMock, SERVER.token_endpoint)[0]);
+    expect(exchange).toEqual({
+      grant_type: 'authorization_code', code: 'vk_oac_1', redirect_uri: o.redirect_uri, client_id: 'client_new',
+      code_verifier: exchange.code_verifier, resource: 'https://data.vike.io/mcp',
     });
     expect(createHash('sha256').update(exchange.code_verifier).digest('base64url')).toBe(q.code_challenge);
-    expect(o).toMatchObject({
-      client_id: 'vk_cid_new', client_secret: 'vk_csk_new', access_token: 'vk_oat_new', refresh_token: 'vk_ort_new',
+    expect(o).toEqual({
+      ...SERVER, client_id: 'client_new', redirect_uri: o.redirect_uri,
+      access_token: 'vk_oat_new', refresh_token: 'vk_ort_new', expires_at: o.expires_at,
     });
     expect(Date.parse(o.expires_at) - Date.now()).toBeGreaterThan(3500_000);
   });
 
   it('a saved client is re-used on its own port: checked, not registered again', async () => {
-    const saved = { ...CLIENT, redirect_uri: `http://127.0.0.1:${await freePort()}/callback` };
-    const fetchMock = mockFetch((url, init) => (url === 'https://vike.io/oauth/token' && !form(init).code
+    const saved = { ...NEW_CLIENT, redirect_uri: `http://127.0.0.1:${await freePort()}/callback` };
+    const fetchMock = mockFetch((url, init) => (url === SERVER.token_endpoint && !form(init).code
       ? reply(400, { error: 'invalid_request' })        // the client check: a known client
       : server(url, init)));
     const o = await browserLogin({ saved, open: browser().open });
-    expect(fetchMock.mock.calls.map(([u]) => u)).toEqual(['https://vike.io/oauth/token', 'https://vike.io/oauth/token']);
-    expect(o).toMatchObject({ client_id: 'vk_cid_saved', redirect_uri: saved.redirect_uri, access_token: 'vk_oat_new' });
+    expect(registered(fetchMock)).toEqual([]);
+    expect(sent(fetchMock, SERVER.token_endpoint)).toHaveLength(2);
+    expect(o).toMatchObject({ client_id: 'client_saved', redirect_uri: saved.redirect_uri, access_token: 'vk_oat_new' });
   });
 
-  it('a saved client vike.io no longer knows: a new one on the same port', async () => {
-    const saved = { ...CLIENT, redirect_uri: `http://127.0.0.1:${await freePort()}/callback` };
-    const fetchMock = mockFetch((url, init) => (url === 'https://vike.io/oauth/token' && !form(init).code
+  it('a saved client the server no longer knows: a new one on the same port', async () => {
+    const saved = { ...NEW_CLIENT, redirect_uri: `http://127.0.0.1:${await freePort()}/callback` };
+    const fetchMock = mockFetch((url, init) => (url === SERVER.token_endpoint && !form(init).code
       ? reply(401, { error: 'invalid_client' })
       : server(url, init)));
     const o = await browserLogin({ saved, open: browser().open });
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body).redirect_uris).toEqual([saved.redirect_uri]);
-    expect(o).toMatchObject({ client_id: 'vk_cid_new', redirect_uri: saved.redirect_uri });
+    expect(registered(fetchMock).map((c) => c.redirect_uris)).toEqual([[saved.redirect_uri]]);
+    expect(o).toMatchObject({ client_id: 'client_new', redirect_uri: saved.redirect_uri });
+  });
+
+  it('a client saved from the old vike.io server is not sent to the new one: a new client, no old secret kept', async () => {
+    const saved = { ...CLIENT, redirect_uri: `http://127.0.0.1:${await freePort()}/callback` };
+    const fetchMock = mockFetch(server);
+    const o = await browserLogin({ saved, open: browser().open });
+    expect(registered(fetchMock)).toHaveLength(1);
+    expect(fetchMock.mock.calls.some(([, init]) => String(init.body).includes('vk_c'))).toBe(false);
+    expect(o).toMatchObject({ client_id: 'client_new', issuer: SERVER.issuer });
+    expect(o).not.toHaveProperty('client_secret');
   });
 
   it('the saved port is busy: a new client on a free port', async () => {
     const busy = await listening();
     try {
-      const saved = { ...CLIENT, redirect_uri: `http://127.0.0.1:${busy.address().port}/callback` };
+      const saved = { ...NEW_CLIENT, redirect_uri: `http://127.0.0.1:${busy.address().port}/callback` };
       const fetchMock = mockFetch(server);
       const o = await browserLogin({ saved, open: browser().open });
-      expect(o.client_id).toBe('vk_cid_new');
+      expect(o.client_id).toBe('client_new');
       expect(o.redirect_uri).not.toBe(saved.redirect_uri);
-      expect(JSON.parse(fetchMock.mock.calls[0][1].body).redirect_uris).toEqual([o.redirect_uri]);
+      expect(registered(fetchMock).map((c) => c.redirect_uris)).toEqual([[o.redirect_uri]]);
     } finally {
       busy.close();
     }
+  });
+
+  it('metadata that names no server, or a server that names another issuer: an error, nothing registered', async () => {
+    let fetchMock = mockFetch((url, init) => (url === RESOURCE ? reply(200, {}) : server(url, init)));
+    await expect(browserLogin({ open: () => {} })).rejects.toThrow(/names no sign-in server/);
+    expect(registered(fetchMock)).toEqual([]);
+    fetchMock = mockFetch((url, init) => (url === METADATA ? reply(200, { ...SERVER, issuer: 'https://other.invalid' }) : server(url, init)));
+    await expect(browserLogin({ open: () => {} })).rejects.toThrow(/another issuer/);
+    expect(registered(fetchMock)).toEqual([]);
   });
 
   it('a redirect with another state gets an error page and the wait goes on', async () => {
@@ -210,12 +253,12 @@ describe('browser login', () => {
       browser: false,
       log: (line) => {        // nothing opens the URL with --no-browser: play the browser from the printed one
         lines.push(line);
-        const url = line.match(/https:\/\/vike\.io\/oauth\/authorize\S+/);
+        const url = line.match(/https:\/\/signin\.invalid\/oauth2\/authorize\S+/);
         if (url) open(url[0]);
       },
     });
     expect(o.redirect_uri).toBe(`http://127.0.0.1:${port}/callback`);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).redirect_uris).toEqual([o.redirect_uri]);
+    expect(registered(fetchMock).map((c) => c.redirect_uris)).toEqual([[o.redirect_uri]]);
     expect(lines.join('\n')).toContain(`ssh -L ${port}:127.0.0.1:${port}`);
   });
 
@@ -273,6 +316,16 @@ describe('credential', () => {
     expect(readConfig().oauth).toMatchObject({ ...CLIENT, access_token: 'vk_oat_new', refresh_token: 'vk_ort_new' });
     if (process.platform !== 'win32') expect(statSync(CONFIG).mode & 0o777).toBe(0o600);
     expect(existsSync(join(DIR, 'refresh.lock'))).toBe(false);
+  });
+
+  it('a sign-in at the new server is refreshed there, with no client secret', async () => {
+    oauthConfig({ ...NEW_CLIENT, client_secret: undefined, expires_at: at(30_000) });
+    const fetchMock = mockFetch(() => reply(200, TOKENS));
+    expect((await getCredential()).value).toBe('vk_oat_new');
+    expect(fetchMock.mock.calls[0][0]).toBe(SERVER.token_endpoint);
+    expect(form(fetchMock.mock.calls[0][1]))
+      .toEqual({ grant_type: 'refresh_token', refresh_token: 'vk_ort_old', client_id: 'client_saved' });
+    expect(readConfig().oauth).toMatchObject({ ...NEW_CLIENT, access_token: 'vk_oat_new', refresh_token: 'vk_ort_new' });
   });
 
   it('callTool: a bearer refused with 401 is refreshed once and the call sent again', async () => {
@@ -423,6 +476,18 @@ describe('whoami / logout', () => {
     ]);
     expect(JSON.parse(out.mock.calls[1][0])).toEqual({ ok: true, revoked: true, cleared: true });
     expect(readConfig().oauth).toEqual(CLIENT);
+  });
+
+  it('logout of a sign-in at the new server revokes there', async () => {
+    oauthConfig({ ...NEW_CLIENT, client_secret: undefined });
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const fetchMock = mockFetch(() => reply(200, {}));
+    await run(registerLogout, ['logout']);
+    expect(fetchMock.mock.calls.map(([u, i]) => [u, form(i)])).toEqual([
+      [SERVER.revocation_endpoint, { token: 'vk_ort_old', token_type_hint: 'refresh_token', client_id: 'client_saved' }],
+      [SERVER.revocation_endpoint, { token: 'vk_oat_old', token_type_hint: 'access_token', client_id: 'client_saved' }],
+    ]);
+    expect(readConfig().oauth).toEqual(NEW_CLIENT);
   });
 
   it('logout: a failed refresh-token revoke still revokes the access token, says revoked false and where to revoke', async () => {
